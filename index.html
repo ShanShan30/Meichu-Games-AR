@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>梅竹賽 3D AR 吉祥物應援</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #09090b;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif;
+      color: #fff;
+    }
+
+    #cam-video {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1; background: #000;
+    }
+
+    #three-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      z-index: 2; touch-action: none;
+    }
+
+    #vignette-overlay {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none;
+      transition: background 0.35s ease, opacity 0.35s ease;
+      opacity: 0;
+    }
+    #vignette-overlay.panda {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 50%, transparent 40%, rgba(76, 29, 149, 0.72) 100%);
+    }
+    #vignette-overlay.fox {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 50%, transparent 40%, rgba(30, 64, 175, 0.72) 100%);
+    }
+
+    #scan-reticle {
+      position: fixed; top: 50%; left: 50%;
+      width: min(58vw, 58vh); height: min(58vw, 58vh);
+      transform: translate(-50%, -50%);
+      z-index: 4; pointer-events: none;
+      border-radius: 24px;
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,0.22);
+    }
+    .corner {
+      position: absolute; width: 28px; height: 28px;
+      border-color: rgba(255, 255, 255, 0.85); border-style: solid;
+      transition: border-color 0.25s ease;
+    }
+    .corner.tl { top: -2px; left: -2px; border-width: 5px 0 0 5px; border-top-left-radius: 20px; }
+    .corner.tr { top: -2px; right: -2px; border-width: 5px 5px 0 0; border-top-right-radius: 20px; }
+    .corner.bl { bottom: -2px; left: -2px; border-width: 0 0 5px 5px; border-bottom-left-radius: 20px; }
+    .corner.br { bottom: -2px; right: -2px; border-width: 0 5px 5px 0; border-bottom-right-radius: 20px; }
+    #scan-reticle.panda .corner { border-color: #c084fc; }
+    #scan-reticle.fox .corner { border-color: #38bdf8; }
+
+    #start-overlay {
+      position: fixed; inset: 0; z-index: 50;
+      background: radial-gradient(circle at 50% 35%, #4c1d95 0%, #09090b 82%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    #start-overlay h1 { font-size: 26px; font-weight: 900; margin-bottom: 10px; }
+    #start-overlay p { font-size: 14px; color: #e5e7eb; max-width: 300px; line-height: 1.6; margin-bottom: 24px; }
+    .start-btn {
+      padding: 15px 34px; border-radius: 999px; border: none;
+      background: linear-gradient(90deg, #6d28d9, #1e40af);
+      color: #fff; font-size: 17px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 8px 28px rgba(109, 40, 217, 0.7);
+    }
+
+    .top-nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      padding: calc(env(safe-area-inset-top, 10px) + 12px) 14px 16px 14px;
+      background: linear-gradient(180deg, rgba(12, 8, 26, 0.88) 0%, rgba(12, 8, 26, 0) 100%);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .title-pill {
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 5px 14px; border-radius: 999px;
+      font-size: 12px; font-weight: 800; color: #f3e8ff;
+      backdrop-filter: blur(8px);
+    }
+    #status-badge {
+      background: rgba(0, 0, 0, 0.84); border: 1px solid rgba(251, 191, 36, 0.75);
+      color: #fde047; padding: 7px 16px; border-radius: 999px;
+      font-size: 13px; font-weight: 800; text-align: center;
+      max-width: 92vw;
+    }
+
+    #chant-callout {
+      position: fixed; top: 18%; left: 50%;
+      transform: translate(-50%, -50%) scale(0.7);
+      z-index: 12; pointer-events: none;
+      padding: 12px 24px; border-radius: 20px;
+      font-size: clamp(20px, 5.5vw, 30px);
+      font-weight: 900; letter-spacing: 1px;
+      text-align: center; white-space: nowrap;
+      opacity: 0;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s ease;
+    }
+    #chant-callout.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    #chant-callout.panda {
+      background: linear-gradient(135deg, rgba(76, 29, 149, 0.95), rgba(109, 40, 217, 0.95));
+      border: 3px solid #fbbf24;
+      color: #fde047;
+      box-shadow: 0 10px 30px rgba(109, 40, 217, 0.8);
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    }
+    #chant-callout.fox {
+      background: linear-gradient(135deg, rgba(30, 58, 138, 0.95), rgba(29, 78, 216, 0.95));
+      border: 3px solid #fbbf24;
+      color: #ffffff;
+      box-shadow: 0 10px 30px rgba(37, 99, 235, 0.8);
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="start-overlay">
+    <h1>🐼🦊 梅竹賽 3D AR 應援</h1>
+    <p>開啟相機掃描「清大熊貓」或「交大狐狸」貼紙，召喚 Q 版 3D 吉祥物與全場歡呼！</p>
+    <button class="start-btn" id="start-btn">開啟 3D AR 相機</button>
+  </div>
+
+  <video id="cam-video" autoplay playsinline webkit-playsinline muted></video>
+  <div id="three-container"></div>
+  <div id="vignette-overlay"></div>
+  <div id="chant-callout"></div>
+  <div id="scan-reticle">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+  </div>
+
+  <div class="top-nav">
+    <div class="title-pill">🐼 NTHU 清大熊貓 × NYCU 交大狐狸 🦊 3D</div>
+    <div id="status-badge">請將框框對準「清大熊貓」或「交大狐狸」貼紙</div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const video = document.getElementById('cam-video');
+    const container = document.getElementById('three-container');
+    const statusBadge = document.getElementById('status-badge');
+    const chantCallout = document.getElementById('chant-callout');
+    const vignetteOverlay = document.getElementById('vignette-overlay');
+    const scanReticle = document.getElementById('scan-reticle');
+    const startOverlay = document.getElementById('start-overlay');
+    const startBtn = document.getElementById('start-btn');
+
+    const scanCanvas = document.createElement('canvas');
+    scanCanvas.width = 64;
+    scanCanvas.height = 64;
+    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+
+    let activeMascot = null;
+    let pandaHold = 0;
+    let foxHold = 0;
+    let cheerIndex = 0;
+    let cheerTimer = 0;
+    let chantHideTimeout = null;
+
+    const nthuChants = [
+      { chant: '「清華！清華！梅竹稱霸！」', sub: '💜 NTHU 紫荊狂潮・點擊吉祥物再歡呼！' },
+      { chant: '「紫金戰神！所向無敵！」', sub: '🐼 清大熊貓帶領全場高喊必勝！' },
+      { chant: '「GO NTHU！勢如破竹！」', sub: '⚡ 清華氣勢 200% 全面制霸！' }
+    ];
+
+    const nycuChants = [
+      { chant: '「交大！交大！梅竹制霸！」', sub: '💙 NYCU 藍海狂潮・點擊吉祥物再歡呼！' },
+      { chant: '「竹狐無敵！陽明交大必勝！」', sub: '🦊 交大狐狸帶領全場高喊必勝！' },
+      { chant: '「GO NYCU！銳不可擋！」', sub: '⚡ 交大氣勢 200% 全面制霸！' }
+    ];
+
+    // ==========================================
+    // WEB AUDIO API: 球場歡呼聲浪 + 戰鼓 + 號角
+    // ==========================================
+    let audioCtx = null;
+    function playCheerSound(team) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+
+        // 1. 觀眾歡呼聲浪
+        const crowdDur = 2.1;
+        const bufferSize = Math.floor(audioCtx.sampleRate * crowdDur);
+        const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.96900 * b2 + white * 0.1538520;
+          b3 = 0.86650 * b3 + white * 0.3104856;
+          b4 = 0.55000 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.0168980;
+          output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.08;
+          b6 = white * 0.115926;
+        }
+
+        const crowdSrc = audioCtx.createBufferSource();
+        crowdSrc.buffer = noiseBuffer;
+        const crowdFilter = audioCtx.createBiquadFilter();
+        crowdFilter.type = 'bandpass';
+        crowdFilter.frequency.setValueAtTime(950, now);
+        crowdFilter.frequency.linearRampToValueAtTime(1350, now + 0.5);
+        crowdFilter.Q.value = 0.85;
+
+        const crowdGain = audioCtx.createGain();
+        crowdGain.gain.setValueAtTime(0.01, now);
+        crowdGain.gain.linearRampToValueAtTime(0.55, now + 0.25);
+        crowdGain.gain.setValueAtTime(0.5, now + 1.1);
+        crowdGain.gain.exponentialRampToValueAtTime(0.001, now + crowdDur);
+
+        crowdSrc.connect(crowdFilter);
+        crowdFilter.connect(crowdGain);
+        crowdGain.connect(audioCtx.destination);
+        crowdSrc.start(now);
+
+        // 2. 戰鼓節奏
+        [0, 0.24, 0.48, 0.62, 0.76].forEach((offset, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(idx === 4 ? 155 : 128, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(38, now + offset + 0.16);
+          gain.gain.setValueAtTime(0.45, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.19);
+        });
+
+        // 3. 應援喇叭號角
+        const notes = team === 'panda'
+          ? [523.25, 659.25, 783.99, 1046.50]
+          : [587.33, 739.99, 880.00, 1174.66];
+        notes.forEach((freq, i) => {
+          const t0 = now + 0.24 + i * 0.14;
+          const dur = i === 3 ? 0.48 : 0.14;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          gain.gain.setValueAtTime(0.01, t0);
+          gain.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.02);
+        });
+      } catch (e) {}
+    }
+
+    // ==========================================
+    // THREE.JS 3D SCENE SETUP
+    // ==========================================
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0.32, 6.2);
+
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x4c1d95, 1.32));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    dirLight.position.set(3, 6, 7);
+    scene.add(dirLight);
+    const rimLight = new THREE.PointLight(0xfbbf24, 1.15, 15);
+    rimLight.position.set(-4, 3, -3);
+    scene.add(rimLight);
+
+    function makeTextTexture(text, bgColor, textColor, borderColor, width = 512, height = 256, fontSize = 110) {
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const g = c.getContext('2d');
+      if (bgColor) {
+        g.fillStyle = bgColor;
+        g.fillRect(0, 0, width, height);
+      }
+      if (borderColor) {
+        g.strokeStyle = borderColor;
+        g.lineWidth = 18;
+        g.strokeRect(9, 9, width - 18, height - 18);
+      }
+      g.fillStyle = textColor;
+      g.font = `900 ${fontSize}px sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      if (!bgColor) {
+        g.shadowColor = borderColor || '#fbbf24';
+        g.shadowBlur = 24;
+      }
+      g.fillText(text, width / 2, height / 2 + 4);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function create3DExpressiveMouth(strokeHex) {
+      const mouthGroup = new THREE.Group();
+      const darkMat = new THREE.MeshStandardMaterial({ color: strokeHex, roughness: 0.4 });
+      const innerMouthMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.4 });
+      const tongueMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.35 });
+
+      const smileGroup = new THREE.Group();
+      const curveL = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(-0.15, 0.02, 0),
+        new THREE.Vector3(-0.075, -0.075, 0.03),
+        new THREE.Vector3(0, 0.02, 0.04)
+      );
+      const curveR = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, 0.02, 0.04),
+        new THREE.Vector3(0.075, -0.075, 0.03),
+        new THREE.Vector3(0.15, 0.02, 0)
+      );
+      smileGroup.add(
+        new THREE.Mesh(new THREE.TubeGeometry(curveL, 16, 0.022, 10, false), darkMat),
+        new THREE.Mesh(new THREE.TubeGeometry(curveR, 16, 0.022, 10, false), darkMat)
+      );
+
+      const cheerGroup = new THREE.Group();
+      cheerGroup.visible = false;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.02, 12, 24, Math.PI), darkMat);
+      rim.rotation.z = Math.PI;
+      const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.25, 10), darkMat);
+      topBar.rotation.z = Math.PI / 2;
+      const cavity = new THREE.Mesh(new THREE.CircleGeometry(0.12, 24, Math.PI, Math.PI), innerMouthMat);
+      cavity.position.z = -0.005;
+      const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 12), tongueMat);
+      tongue.scale.set(1.1, 0.75, 0.5);
+      tongue.position.set(0, -0.072, 0.015);
+      cheerGroup.add(rim, topBar, cavity, tongue);
+
+      mouthGroup.add(smileGroup, cheerGroup);
+      mouthGroup.userData = { smileGroup, cheerGroup };
+      return mouthGroup;
+    }
+
+    function create3DPomPom(colorHex1, colorHex2) {
+      const group = new THREE.Group();
+      const mat1 = new THREE.MeshStandardMaterial({ color: colorHex1, roughness: 0.25, metalness: 0.45 });
+      const mat2 = new THREE.MeshStandardMaterial({ color: colorHex2, roughness: 0.25, metalness: 0.45 });
+      const streamerGeo = new THREE.ConeGeometry(0.055, 0.38, 6);
+
+      for (let i = 0; i < 24; i++) {
+        const phi = Math.acos(-1 + (2 * i) / 24);
+        const theta = Math.sqrt(24 * Math.PI) * phi;
+        const cone = new THREE.Mesh(streamerGeo, i % 2 === 0 ? mat1 : mat2);
+        const dir = new THREE.Vector3(
+          Math.cos(theta) * Math.sin(phi),
+          Math.sin(theta) * Math.sin(phi),
+          Math.cos(phi)
+        );
+        cone.position.copy(dir.clone().multiplyScalar(0.16));
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        group.add(cone);
+      }
+      return group;
+    }
+
+    // 1. Q 版清大熊貓 (NTHU PANDA)
+    function buildPanda3D() {
+      const root = new THREE.Group();
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+      const charcoalMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, roughness: 0.48 });
+      const royalPurpleMat = new THREE.MeshStandardMaterial({ color: 0x5b21b6, roughness: 0.35 });
+      const warmGoldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.25 });
+      const softBlushMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.45 });
+
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.66, 32, 24), whiteMat);
+      body.scale.set(1.06, 1.04, 0.94);
+      body.position.set(0, -0.62, 0);
+      root.add(body);
+
+      const jerseyTex = makeTextTexture('NTHU', '#5b21b6', '#fbbf24', '#fbbf24', 512, 256, 130);
+      const jersey = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.6, 0.68, 0.8, 32, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+        new THREE.MeshStandardMaterial({ map: jerseyTex, roughness: 0.4 })
+      );
+      jersey.position.set(0, -0.6, 0.04);
+      root.add(jersey);
+
+      const cape = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.15, 0.05), royalPurpleMat);
+      cape.position.set(0, -0.68, -0.64);
+      cape.rotation.x = 0.25;
+      root.add(cape);
+
+      const footL = new THREE.Group();
+      const footMeshL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), charcoalMat);
+      footMeshL.scale.set(1.05, 0.72, 1.3);
+      const soleL = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.07, 20), warmGoldMat);
+      soleL.scale.set(1.05, 1, 1.3);
+      soleL.position.y = -0.14;
+      footL.add(footMeshL, soleL);
+      footL.position.set(-0.33, -1.34, 0.1);
+      root.add(footL);
+
+      const footR = footL.clone();
+      footR.position.set(0.33, -1.34, 0.1);
+      root.add(footR);
+
+      const armL = new THREE.Group();
+      const armMeshL = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.62, 16), charcoalMat);
+      armMeshL.position.set(-0.26, 0.2, 0);
+      armMeshL.rotation.z = 0.78;
+      const pomL = create3DPomPom(0x7c3aed, 0xfbbf24);
+      pomL.position.set(-0.54, 0.44, 0.1);
+      armL.add(armMeshL, pomL);
+      armL.position.set(-0.56, -0.36, 0);
+      root.add(armL);
+
+      const armR = new THREE.Group();
+      const armMeshR = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.62, 16), charcoalMat);
+      armMeshR.position.set(0.26, 0.2, 0);
+      armMeshR.rotation.z = -0.78;
+      const pomR = create3DPomPom(0xfbbf24, 0xa855f7);
+      pomR.position.set(0.54, 0.44, 0.1);
+      armR.add(armMeshR, pomR);
+      armR.position.set(0.56, -0.36, 0);
+      root.add(armR);
+
+      const flagPivot = new THREE.Group();
+      flagPivot.position.set(0.76, -0.2, -0.15);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.05, 12), whiteMat);
+      pole.position.set(0, 0.8, 0);
+      const flagTex = makeTextTexture('NTHU!', '#5b21b6', '#fbbf24', '#fbbf24', 512, 256, 120);
+      const flagMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.08, 0.58, 0.04),
+        new THREE.MeshStandardMaterial({ map: flagTex })
+      );
+      flagMesh.position.set(0.55, 1.5, 0);
+      flagPivot.add(pole, flagMesh);
+      root.add(flagPivot);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.56, 0.05);
+      root.add(headGroup);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.92, 36, 28), whiteMat);
+      head.scale.set(1.16, 0.94, 0.96);
+      headGroup.add(head);
+
+      const earL = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 20), charcoalMat);
+      earL.position.set(-0.78, 0.72, -0.04);
+      const earInL = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 14), softBlushMat);
+      earInL.scale.set(1, 1, 0.4);
+      earInL.position.set(-0.76, 0.7, 0.24);
+
+      const earR = earL.clone();
+      earR.position.set(0.78, 0.72, -0.04);
+      const earInR = earInL.clone();
+      earInR.position.set(0.76, 0.7, 0.24);
+      headGroup.add(earL, earInL, earR, earInR);
+
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.09, 14, 36), royalPurpleMat);
+      band.rotation.x = Math.PI / 2 - 0.14;
+      band.position.set(0, 0.38, 0.02);
+      band.scale.set(1.14, 0.96, 1);
+      headGroup.add(band);
+
+      const badgeTex = makeTextTexture('NTHU', '#5b21b6', '#fbbf24', '#fbbf24', 256, 96, 56);
+      const badge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 0.16, 0.05),
+        new THREE.MeshStandardMaterial({ map: badgeTex })
+      );
+      badge.position.set(0, 0.39, 0.87);
+      badge.rotation.x = -0.14;
+      headGroup.add(badge);
+
+      const browGeo = new THREE.BoxGeometry(0.18, 0.045, 0.06);
+      const browL = new THREE.Mesh(browGeo, charcoalMat);
+      browL.position.set(-0.35, 0.25, 0.84);
+      browL.rotation.z = 0.24;
+      const browR = new THREE.Mesh(browGeo, charcoalMat);
+      browR.position.set(0.35, 0.25, 0.84);
+      browR.rotation.z = -0.24;
+      headGroup.add(browL, browR);
+
+      const patchGeo = new THREE.SphereGeometry(0.26, 24, 20);
+      const patchL = new THREE.Mesh(patchGeo, charcoalMat);
+      patchL.scale.set(1.18, 0.92, 0.36);
+      patchL.rotation.z = 0.3;
+      patchL.position.set(-0.36, 0.03, 0.83);
+
+      const patchR = patchL.clone();
+      patchR.rotation.z = -0.3;
+      patchR.position.set(0.36, 0.03, 0.83);
+      headGroup.add(patchL, patchR);
+
+      const eyeGeo = new THREE.SphereGeometry(0.105, 20, 16);
+      const eyeL = new THREE.Mesh(eyeGeo, whiteMat);
+      eyeL.position.set(-0.31, 0.05, 0.91);
+      const eyeR = eyeL.clone();
+      eyeR.position.set(0.31, 0.05, 0.91);
+      headGroup.add(eyeL, eyeR);
+
+      const cheekGeo = new THREE.SphereGeometry(0.16, 18, 14);
+      const cheekL = new THREE.Mesh(cheekGeo, softBlushMat);
+      cheekL.scale.set(1.25, 0.7, 0.32);
+      cheekL.position.set(-0.62, -0.16, 0.74);
+      const cheekR = cheekL.clone();
+      cheekR.position.set(0.62, -0.16, 0.74);
+      headGroup.add(cheekL, cheekR);
+
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 16), charcoalMat);
+      nose.scale.set(1.25, 0.8, 0.85);
+      nose.position.set(0, -0.12, 0.92);
+      headGroup.add(nose);
+
+      const mouth = create3DExpressiveMouth(0x1e1b24);
+      mouth.position.set(0, -0.25, 0.89);
+      headGroup.add(mouth);
+
+      root.userData = { footL, footR, armL, armR, flagPivot, headGroup, cape, eyeL, eyeR, browL, browR, mouth };
+      return root;
+    }
+
+    // 2. Q 版交大狐狸 (NYCU FOX)
+    function buildFox3D() {
+      const root = new THREE.Group();
+      const amberGoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42 });
+      const brightGoldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.4 });
+      const creamIvoryMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
+      const skyBlueMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.25 });
+      const crimsonBandMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
+      const warmBrownMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.5 });
+      const softBlushMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.45 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 24), brightGoldMat);
+      body.scale.set(1.02, 1.04, 0.92);
+      body.position.set(0, -0.62, 0);
+      root.add(body);
+
+      const jerseyTex = makeTextTexture('NYCU', '#1e40af', '#fbbf24', '#fbbf24', 512, 256, 130);
+      const jersey = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.56, 0.64, 0.78, 32, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+        new THREE.MeshStandardMaterial({ map: jerseyTex, roughness: 0.4 })
+      );
+      jersey.position.set(0, -0.6, 0.04);
+      root.add(jersey);
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, -0.82, -0.5);
+      const tailMain = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 20), amberGoldMat);
+      tailMain.scale.set(0.88, 0.88, 1.75);
+      tailMain.position.set(0.32, 0.24, -0.5);
+      tailMain.rotation.set(0.45, -0.52, 0);
+      const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 16), creamIvoryMat);
+      tailTip.position.set(0.62, 0.48, -0.95);
+      tailPivot.add(tailMain, tailTip);
+      root.add(tailPivot);
+
+      const footL = new THREE.Group();
+      const footMeshL = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 16), warmBrownMat);
+      footMeshL.scale.set(1.05, 0.72, 1.3);
+      const soleL = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.07, 20), skyBlueMat);
+      soleL.scale.set(1.05, 1, 1.3);
+      soleL.position.y = -0.13;
+      footL.add(footMeshL, soleL);
+      footL.position.set(-0.3, -1.34, 0.1);
+      root.add(footL);
+
+      const footR = footL.clone();
+      footR.position.set(0.3, -1.34, 0.1);
+      root.add(footR);
+
+      const armL = new THREE.Group();
+      const armMeshL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.6, 16), amberGoldMat);
+      armMeshL.position.set(-0.24, 0.2, 0);
+      armMeshL.rotation.z = 0.78;
+      const pomL = create3DPomPom(0x2563eb, 0xfbbf24);
+      pomL.position.set(-0.52, 0.44, 0.1);
+      armL.add(armMeshL, pomL);
+      armL.position.set(-0.52, -0.36, 0);
+      root.add(armL);
+
+      const armR = new THREE.Group();
+      const armMeshR = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.6, 16), amberGoldMat);
+      armMeshR.position.set(0.24, 0.2, 0);
+      armMeshR.rotation.z = -0.78;
+      const pomR = create3DPomPom(0xfbbf24, 0x38bdf8);
+      pomR.position.set(0.52, 0.44, 0.1);
+      armR.add(armMeshR, pomR);
+      armR.position.set(0.52, -0.36, 0);
+      root.add(armR);
+
+      const flagPivot = new THREE.Group();
+      flagPivot.position.set(-0.74, -0.2, -0.15);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.05, 12), whiteMat);
+      pole.position.set(0, 0.8, 0);
+      const flagTex = makeTextTexture('NYCU!', '#1e40af', '#fbbf24', '#fbbf24', 512, 256, 120);
+      const flagMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.08, 0.58, 0.04),
+        new THREE.MeshStandardMaterial({ map: flagTex })
+      );
+      flagMesh.position.set(-0.55, 1.5, 0);
+      flagPivot.add(pole, flagMesh);
+      root.add(flagPivot);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.54, 0.05);
+      root.add(headGroup);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.88, 36, 28), brightGoldMat);
+      head.scale.set(1.15, 0.92, 0.95);
+      headGroup.add(head);
+
+      const tuftGeo = new THREE.ConeGeometry(0.24, 0.48, 12);
+      const tuftL = new THREE.Mesh(tuftGeo, creamIvoryMat);
+      tuftL.position.set(-0.92, -0.14, 0.14);
+      tuftL.rotation.z = 1.38;
+      const tuftR = new THREE.Mesh(tuftGeo, creamIvoryMat);
+      tuftR.position.set(0.92, -0.14, 0.14);
+      tuftR.rotation.z = -1.38;
+      headGroup.add(tuftL, tuftR);
+
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.62, 28, 22), creamIvoryMat);
+      muzzle.scale.set(1.24, 0.68, 0.74);
+      muzzle.position.set(0, -0.19, 0.45);
+      headGroup.add(muzzle);
+
+      const earGeo = new THREE.ConeGeometry(0.35, 0.85, 16);
+      const earL = new THREE.Mesh(earGeo, amberGoldMat);
+      earL.position.set(-0.6, 0.82, 0);
+      earL.rotation.z = 0.36;
+      const earInL = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.52, 14), creamIvoryMat);
+      earInL.position.set(-0.57, 0.78, 0.13);
+      earInL.rotation.z = 0.36;
+
+      const earR = new THREE.Mesh(earGeo, amberGoldMat);
+      earR.position.set(0.6, 0.82, 0);
+      earR.rotation.z = -0.36;
+      const earInR = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.52, 14), creamIvoryMat);
+      earInR.position.set(0.57, 0.78, 0.13);
+      earInR.rotation.z = -0.36;
+      headGroup.add(earL, earInL, earR, earInR);
+
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.085, 14, 36), crimsonBandMat);
+      band.rotation.x = Math.PI / 2 - 0.14;
+      band.position.set(0, 0.36, 0.02);
+      band.scale.set(1.12, 0.96, 1);
+      headGroup.add(band);
+
+      const badgeTex = makeTextTexture('NYCU', '#dc2626', '#ffffff', '#fbbf24', 256, 96, 56);
+      const badge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 0.16, 0.05),
+        new THREE.MeshStandardMaterial({ map: badgeTex })
+      );
+      badge.position.set(0, 0.37, 0.83);
+      badge.rotation.x = -0.14;
+      headGroup.add(badge);
+
+      const browGeo = new THREE.BoxGeometry(0.18, 0.045, 0.06);
+      const browL = new THREE.Mesh(browGeo, warmBrownMat);
+      browL.position.set(-0.34, 0.24, 0.81);
+      browL.rotation.z = 0.22;
+      const browR = new THREE.Mesh(browGeo, warmBrownMat);
+      browR.position.set(0.34, 0.24, 0.81);
+      browR.rotation.z = -0.22;
+      headGroup.add(browL, browR);
+
+      const eyeGroupL = new THREE.Group();
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.135, 20, 16), warmBrownMat);
+      eyeL.scale.set(0.95, 1.2, 0.52);
+      const specL1 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), whiteMat);
+      specL1.position.set(0.04, 0.05, 0.06);
+      const specL2 = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 10), whiteMat);
+      specL2.position.set(-0.035, -0.045, 0.06);
+      eyeGroupL.add(eyeL, specL1, specL2);
+      eyeGroupL.position.set(-0.34, 0.04, 0.84);
+
+      const eyeGroupR = eyeGroupL.clone();
+      eyeGroupR.position.set(0.34, 0.04, 0.84);
+      headGroup.add(eyeGroupL, eyeGroupR);
+
+      const cheekGeo = new THREE.SphereGeometry(0.15, 18, 14);
+      const cheekL = new THREE.Mesh(cheekGeo, softBlushMat);
+      cheekL.scale.set(1.25, 0.7, 0.32);
+      cheekL.position.set(-0.58, -0.14, 0.72);
+      const cheekR = cheekL.clone();
+      cheekR.position.set(0.58, -0.14, 0.72);
+      headGroup.add(cheekL, cheekR);
+
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 16), warmBrownMat);
+      nose.scale.set(1.2, 0.8, 0.9);
+      nose.position.set(0, -0.13, 0.92);
+      headGroup.add(nose);
+
+      const mouth = create3DExpressiveMouth(0x451a03);
+      mouth.position.set(0, -0.26, 0.89);
+      headGroup.add(mouth);
+
+      root.userData = { footL, footR, armL, armR, flagPivot, headGroup, tailPivot, eyeL: eyeGroupL, eyeR: eyeGroupR, browL, browR, mouth };
+      return root;
+    }
+
+    const panda3D = buildPanda3D();
+    const fox3D = buildFox3D();
+    panda3D.visible = false;
+    fox3D.visible = false;
+    scene.add(panda3D);
+    scene.add(fox3D);
+
+    const ringGroup = new THREE.Group();
+    ringGroup.position.set(0, -1.55, 0);
+    ringGroup.rotation.x = -Math.PI / 2;
+    const outerRingMat = new THREE.MeshBasicMaterial({ color: 0x7c3aed, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const innerRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    const outerRing = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.26, 48), outerRingMat);
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.84, 48), innerRingMat);
+    ringGroup.add(outerRing, innerRing);
+    ringGroup.visible = false;
+    scene.add(ringGroup);
+
+    const bannerMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const bannerPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.2), bannerMat);
+    bannerPlane.position.set(0, 2.25, -0.8);
+    bannerPlane.visible = false;
+    scene.add(bannerPlane);
+
+    const confetti3D = [];
+    const confettiGeo = new THREE.BoxGeometry(0.11, 0.06, 0.015);
+    for (let i = 0; i < 65; i++) {
+      const m = new THREE.Mesh(confettiGeo, new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+      m.visible = false;
+      m.userData = {
+        vx: (Math.random() - 0.5) * 0.03,
+        vy: -(0.025 + Math.random() * 0.035),
+        rx: Math.random() * 0.15,
+        ry: Math.random() * 0.15
+      };
+      scene.add(m);
+      confetti3D.push(m);
+    }
+
+    const burst3D = [];
+    const sparkGeo = new THREE.OctahedronGeometry(0.09, 0);
+
+    function spawn3DBurst(originY = 0.6, count = 48) {
+      const colors = activeMascot === 'fox'
+        ? [0x2563eb, 0xfbbf24, 0xdc2626, 0xffffff, 0x38bdf8]
+        : [0x7c3aed, 0xfbbf24, 0xfda4af, 0xffffff, 0xc084fc];
+
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(
+          sparkGeo,
+          new THREE.MeshBasicMaterial({ color: colors[i % colors.length], transparent: true, opacity: 1 })
+        );
+        mesh.position.set((Math.random() - 0.5) * 0.6, originY, (Math.random() - 0.5) * 0.6);
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 0.07 + Math.random() * 0.14;
+        mesh.userData = {
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 0.05,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.0
+        };
+        scene.add(mesh);
+        burst3D.push(mesh);
+      }
+    }
+
+    // ==========================================
+    // 互動控制與應援觸發
+    // ==========================================
+    let userYaw = 0;
+    let userPitch = 0;
+    let isDragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    let jumpVel = 0;
+    let jumpPos = 0;
+    let flipRot = 0;
+    let isFlipping = false;
+    let autoFireworkTimer = 0;
+
+    function showChantBanner(team) {
+      const list = team === 'panda' ? nthuChants : nycuChants;
+      const item = list[cheerIndex % list.length];
+      cheerIndex++;
+
+      chantCallout.textContent = item.chant;
+      chantCallout.className = `${team} show`;
+      statusBadge.textContent = item.sub;
+
+      if (chantHideTimeout) clearTimeout(chantHideTimeout);
+      chantHideTimeout = setTimeout(() => {
+        chantCallout.classList.remove('show');
+      }, 2600);
+    }
+
+    function updateVisualTheme(shown) {
+      vignetteOverlay.className = shown ? shown : '';
+      scanReticle.className = shown ? shown : '';
+
+      if (shown === 'panda') {
+        panda3D.visible = true;
+        fox3D.visible = false;
+        ringGroup.visible = true;
+        outerRingMat.color.setHex(0x7c3aed);
+        bannerMat.map = makeTextTexture('NTHU', null, '#fbbf24', '#c084fc', 512, 180, 145);
+        bannerMat.needsUpdate = true;
+        bannerPlane.visible = true;
+        statusBadge.style.borderColor = '#c084fc';
+      } else if (shown === 'fox') {
+        panda3D.visible = false;
+        fox3D.visible = true;
+        ringGroup.visible = true;
+        outerRingMat.color.setHex(0x2563eb);
+        bannerMat.map = makeTextTexture('NYCU', null, '#fbbf24', '#38bdf8', 512, 180, 145);
+        bannerMat.needsUpdate = true;
+        bannerPlane.visible = true;
+        statusBadge.style.borderColor = '#38bdf8';
+      } else {
+        panda3D.visible = false;
+        fox3D.visible = false;
+        ringGroup.visible = false;
+        bannerPlane.visible = false;
+        chantCallout.classList.remove('show');
+        statusBadge.textContent = '請將框框對準「清大熊貓」或「交大狐狸」貼紙';
+        statusBadge.style.borderColor = 'rgba(251, 191, 36, 0.75)';
+      }
+
+      const confColors = shown === 'fox'
+        ? [0x2563eb, 0xfbbf24, 0xdc2626, 0xffffff]
+        : [0x7c3aed, 0xfbbf24, 0xfda4af, 0xffffff];
+      confetti3D.forEach((c, idx) => {
+        c.visible = Boolean(shown);
+        c.material.color.setHex(confColors[idx % confColors.length]);
+        if (shown && c.position.y < -3.2) {
+          c.position.set((Math.random() - 0.5) * 5.2, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 3.0);
+        }
+      });
+    }
+
+    container.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      if (activeMascot) {
+        jumpVel = 0.15;
+        isFlipping = true;
+        flipRot = 0;
+        cheerTimer = 2.3;
+        playCheerSound(activeMascot);
+        showChantBanner(activeMascot);
+        spawn3DBurst(0.8, 42);
+      }
+    });
+
+    container.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      userYaw += (e.clientX - prevX) * 0.014;
+      userPitch = Math.max(-0.55, Math.min(0.55, userPitch + (e.clientY - prevY) * 0.01));
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+
+    window.addEventListener('pointerup', () => { isDragging = false; });
+
+    // ==========================================
+    // 相機與雙吉祥物自動辨識
+    // ==========================================
+    async function startCamera() {
+      statusBadge.textContent = '⏳ 正在啟動相機...';
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        } catch (e) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        video.srcObject = stream;
+        await video.play();
+        updateVisualTheme(activeMascot);
+      } catch (err) {
+        statusBadge.textContent = '⚠️ 無法存取相機，請允許相機權限並重新整理';
+      }
+    }
+
+    startBtn.addEventListener('click', () => {
+      startOverlay.style.display = 'none';
+      startCamera();
+    });
+
+    function rgbToHueSat(r, g, b) {
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn);
+      const min = Math.min(rn, gn, bn);
+      const d = max - min;
+      if (d < 0.08 || max < 0.12) return { h: -1, s: 0, v: max };
+      let h = 0;
+      if (max === rn) h = ((gn - bn) / d) % 6;
+      else if (max === gn) h = (bn - rn) / d + 2;
+      else h = (rn - gn) / d + 4;
+      h = Math.round(h * 60);
+      if (h < 0) h += 360;
+      return { h, s: max === 0 ? 0 : d / max, v: max };
+    }
+
+    function detectStickers() {
+      if (video.readyState < 2 || !video.videoWidth) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const crop = Math.min(vw, vh) * 0.52;
+      scanCtx.drawImage(video, (vw - crop) / 2, (vh - crop) / 2, crop, crop, 0, 0, 64, 64);
+      const data = scanCtx.getImageData(0, 0, 64, 64).data;
+
+      let purpleCount = 0, blueCount = 0, yellowCount = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const { h, s, v } = rgbToHueSat(data[i], data[i + 1], data[i + 2]);
+        if (h < 0 || s < 0.22) continue;
+        if (h >= 34 && h <= 68 && v > 0.35) yellowCount++;
+        else if (h >= 252 && h <= 320 && v > 0.14) purpleCount++;
+        else if (h >= 195 && h <= 245 && v > 0.18) blueCount++;
+      }
+
+      const seesPanda = purpleCount >= 140 && yellowCount >= 35 && purpleCount > blueCount * 1.15;
+      const seesFox = blueCount >= 160 && yellowCount >= 65 && blueCount > purpleCount * 1.15;
+
+      pandaHold = seesPanda ? Math.min(8, pandaHold + 2) : Math.max(0, pandaHold - 1);
+      foxHold = seesFox ? Math.min(8, foxHold + 2) : Math.max(0, foxHold - 1);
+
+      const prev = activeMascot;
+      if (pandaHold >= 4 && pandaHold >= foxHold) activeMascot = 'panda';
+      else if (foxHold >= 4 && foxHold > pandaHold) activeMascot = 'fox';
+      else if (pandaHold === 0 && foxHold === 0) activeMascot = null;
+
+      if (activeMascot !== prev) {
+        updateVisualTheme(activeMascot);
+        if (activeMascot) {
+          jumpVel = 0.16;
+          isFlipping = true;
+          flipRot = 0;
+          cheerTimer = 2.4;
+          playCheerSound(activeMascot);
+          showChantBanner(activeMascot);
+          spawn3DBurst(0.8, 52);
+        }
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ==========================================
+    // 3D 動畫迴圈
+    // ==========================================
+    let frame = 0;
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const t = clock.getElapsedTime();
+
+      if (++frame % 5 === 0) detectStickers();
+      if (cheerTimer > 0) cheerTimer = Math.max(0, cheerTimer - dt);
+
+      if (jumpPos > 0 || jumpVel !== 0) {
+        jumpPos += jumpVel;
+        jumpVel -= 0.0085;
+        if (jumpPos <= 0) {
+          jumpPos = 0;
+          jumpVel = 0;
+          isFlipping = false;
+          flipRot = 0;
+        }
+      }
+      if (isFlipping) {
+        flipRot += 0.18;
+        if (flipRot >= Math.PI * 2) {
+          flipRot = 0;
+          isFlipping = false;
+        }
+      }
+
+      const activeObj = activeMascot === 'panda' ? panda3D : (activeMascot === 'fox' ? fox3D : null);
+      if (activeObj) {
+        const isCheering = cheerTimer > 0 || jumpPos > 0.05;
+        const speedMult = isCheering ? 1.55 : 1.0;
+        const danceY = Math.abs(Math.sin(t * 7.5 * speedMult)) * (isCheering ? 0.34 : 0.24);
+        activeObj.position.y = -0.18 + danceY + jumpPos;
+        activeObj.rotation.y = userYaw + Math.sin(t * 3.5) * 0.22;
+        activeObj.rotation.x = userPitch + flipRot;
+        activeObj.rotation.z = Math.sin(t * 7.5 * speedMult) * 0.09;
+
+        const u = activeObj.userData;
+        u.armL.rotation.z = Math.sin(t * 14 * speedMult) * (isCheering ? 0.55 : 0.35);
+        u.armR.rotation.z = -Math.sin(t * 14 * speedMult) * (isCheering ? 0.55 : 0.35);
+        u.footL.position.y = -1.34 + Math.max(0, Math.sin(t * 15 * speedMult)) * 0.18;
+        u.footR.position.y = -1.34 + Math.max(0, -Math.sin(t * 15 * speedMult)) * 0.18;
+        u.flagPivot.rotation.z = Math.sin(t * 11 * speedMult) * 0.3;
+        u.headGroup.rotation.z = Math.sin(t * 7.5 * speedMult) * 0.08;
+        if (u.cape) u.cape.rotation.x = 0.25 + Math.sin(t * 12) * 0.12;
+        if (u.tailPivot) u.tailPivot.rotation.y = Math.sin(t * 11) * 0.35;
+
+        const blink = (t % 3.2) > 3.06 ? 0.12 : 1;
+        u.eyeL.scale.y = blink;
+        u.eyeR.scale.y = blink;
+
+        const browLift = isCheering ? 0.04 : Math.abs(Math.sin(t * 7.5)) * 0.02;
+        u.browL.position.y = (activeMascot === 'panda' ? 0.25 : 0.24) + browLift;
+        u.browR.position.y = (activeMascot === 'panda' ? 0.25 : 0.24) + browLift;
+
+        u.mouth.userData.smileGroup.visible = !isCheering;
+        u.mouth.userData.cheerGroup.visible = isCheering;
+
+        outerRing.rotation.z = t * 1.4;
+        innerRing.rotation.z = -t * 2.2;
+        bannerPlane.position.y = 2.25 + Math.sin(t * 4.5) * 0.08;
+        bannerPlane.rotation.y = Math.sin(t * 3) * 0.12;
+
+        if (++autoFireworkTimer % 95 === 0) {
+          spawn3DBurst(1.1 + Math.random() * 0.8, 36);
+        }
+      }
+
+      if (activeMascot) {
+        confetti3D.forEach((c) => {
+          c.position.x += c.userData.vx + Math.sin(t * 4 + c.position.y) * 0.01;
+          c.position.y += c.userData.vy;
+          c.rotation.x += c.userData.rx;
+          c.rotation.y += c.userData.ry;
+          if (c.position.y < -3.0) {
+            c.position.set((Math.random() - 0.5) * 5.2, 3.2, (Math.random() - 0.5) * 3.0);
+          }
+        });
+      }
+
+      for (let i = burst3D.length - 1; i >= 0; i--) {
+        const b = burst3D[i];
+        b.position.x += b.userData.vx;
+        b.position.y += b.userData.vy;
+        b.position.z += b.userData.vz;
+        b.userData.vy -= 0.0045;
+        b.userData.life -= 0.02;
+        b.material.opacity = Math.max(0, b.userData.life);
+        b.rotation.x += 0.12;
+        b.rotation.y += 0.12;
+        if (b.userData.life <= 0) {
+          scene.remove(b);
+          b.geometry.dispose();
+          b.material.dispose();
+          burst3D.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
